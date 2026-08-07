@@ -1,0 +1,250 @@
+// ============================================================
+// MixMate 智能调酒助手 - Prisma Schema
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// 用户
+// ============================================================
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  nickname  String?
+  avatarUrl String?
+  role      String   @default("USER") // USER | ADMIN
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  inventory UserInventory[]
+  favorites Favorite[]
+  tools     UserTool[]
+
+  @@index([email])
+  @@index([role])
+}
+
+// ============================================================
+// 原料
+// ============================================================
+model Ingredient {
+  id                 String   @id @default(cuid())
+  slug               String   @unique
+  nameZh             String
+  nameEn             String
+  description        String?
+  category           String   // IngredientCategory
+  isAlcoholic        Boolean  @default(false)
+  defaultAbv         Float?
+  imageUrl           String?
+  aliases            String   @default("[]")
+  isPantryStaple     Boolean  @default(false) // 家庭常备材料 (冰块、水等)
+  affectsAvailability Boolean @default(true)  // 缺少时是否影响可制作判断
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  cocktailIngredients      CocktailIngredient[]
+  sourceSubstitutions      IngredientSubstitution[] @relation("SourceIngredient")
+  substituteSubstitutions  IngredientSubstitution[] @relation("SubstituteIngredient")
+  inventoryItems           UserInventory[]
+
+  @@index([slug])
+  @@index([category])
+  @@index([nameZh])
+  @@index([nameEn])
+}
+
+// ============================================================
+// 鸡尾酒配方
+// ============================================================
+model Cocktail {
+  id              String   @id @default(cuid())
+  slug            String   @unique
+  nameZh          String
+  nameEn          String
+  description     String?
+  history         String?
+  instructions String
+  difficulty      String   // EASY | MEDIUM | HARD
+  method          String   // SHAKE | STIR | BUILD | BLEND | MUDDLE | LAYER
+  glassType       String
+  prepTimeMinutes Int
+  estimatedAbv    Float?
+  imageUrl        String?
+  sourceName      String?
+  sourceUrl       String?
+  isPublished     Boolean  @default(true)
+  isFeatured      Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  ingredients CocktailIngredient[]
+  tasteTags   CocktailTasteTag[]
+  tools       CocktailTool[]
+  favorites   Favorite[]
+
+  @@index([slug])
+  @@index([nameZh])
+  @@index([nameEn])
+  @@index([difficulty])
+  @@index([method])
+  @@index([isPublished])
+  @@index([isFeatured])
+}
+
+// ============================================================
+// 配方原料关联
+// ============================================================
+model CocktailIngredient {
+  id           String  @id @default(cuid())
+  cocktailId   String
+  ingredientId String
+  amount       Float
+  unit         String
+  isOptional   Boolean @default(false)
+  isGarnish    Boolean @default(false)
+  sortOrder    Int     @default(0)
+  note         String?
+
+  cocktail   Cocktail   @relation(fields: [cocktailId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+
+  @@unique([cocktailId, ingredientId])
+  @@index([cocktailId])
+  @@index([ingredientId])
+}
+
+// ============================================================
+// 口味标签
+// ============================================================
+model TasteTag {
+  id     String @id @default(cuid())
+  slug   String @unique
+  nameZh String
+  nameEn String
+
+  cocktails CocktailTasteTag[]
+
+  @@index([slug])
+}
+
+// ============================================================
+// 配方口味关联
+// ============================================================
+model CocktailTasteTag {
+  id         String @id @default(cuid())
+  cocktailId String
+  tasteTagId String
+  weight     Int    @default(50) // 0-100
+
+  cocktail Cocktail @relation(fields: [cocktailId], references: [id], onDelete: Cascade)
+  tasteTag TasteTag @relation(fields: [tasteTagId], references: [id], onDelete: Cascade)
+
+  @@unique([cocktailId, tasteTagId])
+}
+
+// ============================================================
+// 原料替代关系
+// ============================================================
+model IngredientSubstitution {
+  id                   String @id @default(cuid())
+  sourceIngredientId   String
+  substituteIngredientId String
+  ratio                Float  // 替代比例, 如 1.0 表示 1:1
+  score                Int    // 替代匹配度 0-100
+  note                 String?
+
+  sourceIngredient      Ingredient @relation("SourceIngredient", fields: [sourceIngredientId], references: [id], onDelete: Cascade)
+  substituteIngredient  Ingredient @relation("SubstituteIngredient", fields: [substituteIngredientId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceIngredientId, substituteIngredientId])
+  @@index([sourceIngredientId])
+}
+
+// ============================================================
+// 用户库存
+// ============================================================
+model UserInventory {
+  id           String   @id @default(cuid())
+  userId       String
+  ingredientId String
+  quantity     Float    @default(1)
+  unit         String   @default("瓶")
+  isFavorite   Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, ingredientId])
+  @@index([userId])
+}
+
+// ============================================================
+// 收藏
+// ============================================================
+model Favorite {
+  id         String   @id @default(cuid())
+  userId     String
+  cocktailId String
+  createdAt  DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cocktail Cocktail @relation(fields: [cocktailId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, cocktailId])
+  @@index([userId])
+}
+
+// ============================================================
+// 调酒工具
+// ============================================================
+model Tool {
+  id          String @id @default(cuid())
+  slug        String @unique
+  nameZh      String
+  nameEn      String
+  description String?
+
+  cocktails CocktailTool[]
+  users     UserTool[]
+
+  @@index([slug])
+}
+
+// ============================================================
+// 配方工具关联
+// ============================================================
+model CocktailTool {
+  id         String  @id @default(cuid())
+  cocktailId String
+  toolId     String
+  isRequired Boolean @default(false)
+
+  cocktail Cocktail @relation(fields: [cocktailId], references: [id], onDelete: Cascade)
+  tool     Tool     @relation(fields: [toolId], references: [id], onDelete: Cascade)
+
+  @@unique([cocktailId, toolId])
+}
+
+// ============================================================
+// 用户工具关联
+// ============================================================
+model UserTool {
+  id     String @id @default(cuid())
+  userId String
+  toolId String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tool Tool @relation(fields: [toolId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, toolId])
+}
